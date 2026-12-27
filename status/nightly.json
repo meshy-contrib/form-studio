@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "updated": "2026-12-26T10:00:52Z",
+ "updated": "2026-12-27T09:45:35Z",
  "runs": [
   {
    "date": "2026-12-01T04:19:48Z",
@@ -2717,6 +2717,76 @@
     "journeys:macOS arm64:5/6": "passed",
     "journeys:Windows x64:1/6": "passed",
     "journeys:Linux x64:6/6": "passed"
+   }
+  },
+  {
+   "date": "2026-12-27T09:45:35Z",
+   "commit": "0abae2d81a4332b760cf35bb58f7204e776d0e9f",
+   "version": "1.2.1",
+   "run_url": "https://github.com/kaizensx/form-studio/actions/runs/52074098226",
+   "result": "failed",
+   "release": "passed",
+   "release_parts": [
+    "unit",
+    "essentials"
+   ],
+   "systems": {
+    "linux": {
+     "unit": "passed",
+     "essentials": "passed",
+     "journeys": "passed",
+     "required": [
+      "essentials",
+      "journeys",
+      "unit"
+     ]
+    },
+    "macos": {
+     "unit": "passed",
+     "essentials": "passed",
+     "journeys": "failed",
+     "required": [
+      "essentials",
+      "journeys",
+      "unit"
+     ]
+    },
+    "windows": {
+     "unit": "passed",
+     "essentials": "passed",
+     "journeys": "passed",
+     "required": [
+      "essentials",
+      "journeys",
+      "unit"
+     ]
+    }
+   },
+   "shards": {
+    "unit:linux": "passed",
+    "unit:macos": "passed",
+    "unit:windows": "passed",
+    "essentials:Linux x64": "passed",
+    "journeys:macOS arm64:5/6": "passed",
+    "journeys:Linux x64:5/6": "passed",
+    "journeys:Linux x64:1/6": "passed",
+    "essentials:Windows x64": "passed",
+    "journeys:Linux x64:4/6": "passed",
+    "journeys:Linux x64:3/6": "passed",
+    "essentials:macOS arm64": "passed",
+    "journeys:macOS arm64:2/6": "passed",
+    "journeys:Linux x64:6/6": "passed",
+    "journeys:macOS arm64:4/6": "passed",
+    "journeys:macOS arm64:1/6": "failed",
+    "journeys:macOS arm64:3/6": "passed",
+    "journeys:macOS arm64:6/6": "passed",
+    "journeys:Windows x64:2/6": "passed",
+    "journeys:Linux x64:2/6": "passed",
+    "journeys:Windows x64:5/6": "passed",
+    "journeys:Windows x64:4/6": "passed",
+    "journeys:Windows x64:6/6": "passed",
+    "journeys:Windows x64:3/6": "passed",
+    "journeys:Windows x64:1/6": "passed"
    }
   }
  ]
