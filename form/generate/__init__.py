@@ -41,6 +41,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+from .. import __version__
 from ..isolation import host_home
 
 POLL_S = 3.0
@@ -84,8 +85,8 @@ PROVIDERS: dict[str, Provider] = {p.id: p for p in (
              "https://github.com/microsoft/TRELLIS.2",
              "Linux, an NVIDIA GPU with at least 24 GB of memory, CUDA Toolkit 12.4 and the TRELLIS.2 environment "
              "(its setup.sh, conda env trellis2), as its README states. Installed by you; Form Studio is told where."),
-    Provider("meshy", "Meshy", "hosted", "meshy text-to-3d preview / image-to-3d", ("text", "image"),
-             ("api.meshy.ai", "the download host Meshy names (model_urls.glb)"),
+    Provider("meshy", "Meshy", "hosted", "latest", ("text", "image"),
+             ("api.meshy.ai", "the download host Meshy names (output.model_urls.glb)"),
              "Meshy's terms of service; outputs under your Meshy plan", "https://docs.meshy.ai",
              "A Meshy API key with credits. Billed to your Meshy account at Meshy's prices.", secret="meshy_api_key"),
     Provider("tripo", "Tripo", "hosted", "v3.1-20260211", ("text", "image"),
@@ -291,7 +292,7 @@ def disclose(cfg, pid: str, text: str | None = None, image=None) -> dict:
 
 # ---- running a provider --------------------------------------------------------------------------------------------
 
-def _req(method: str, url: str, key: str, body=None, headers=None, timeout: float = 60):
+def _req(method: str, url: str, key: str, body=None, headers=None, timeout: float = 60, *, response_headers=None):
     from .. import net
     data = None
     h = {"Authorization": f"Bearer {key}", **(headers or {})}
@@ -304,6 +305,9 @@ def _req(method: str, url: str, key: str, body=None, headers=None, timeout: floa
     try:
         with net.urlopen(r, timeout=timeout) as resp:
             raw = resp.read()
+            if response_headers is not None:
+                response_headers.clear()
+                response_headers.update((name.lower(), value) for name, value in resp.headers.items())
     except urllib.error.HTTPError as e:
         detail = e.read()[:300].decode("utf-8", "replace")
         raise GenerateError(f"{url.split('/')[2]} answered {e.code}: {detail}", "Check your key and credits.") from None
@@ -312,11 +316,11 @@ def _req(method: str, url: str, key: str, body=None, headers=None, timeout: floa
     return json.loads(raw.decode("utf-8")) if raw[:1] in (b"{", b"[") else raw
 
 
-def _download(url: str, out: Path) -> Path:
+def _download(url: str, out: Path, *, headers=None) -> Path:
     from .. import net
     if not url.startswith("https://"):
         raise GenerateError("The provider returned a download link that is not https.", "")
-    with net.urlopen(urllib.request.Request(url), timeout=300) as resp:
+    with net.urlopen(urllib.request.Request(url, headers=headers or {}), timeout=300) as resp:
         out.write_bytes(resp.read())
     return out
 
@@ -343,23 +347,39 @@ def _poll(fn, done, failed, timeout: float = RUN_TIMEOUT_S, cancelled=None):
 
 
 def _run_meshy(p: Provider, text, image, out: Path, cfg) -> Path:
-    """Meshy: POST /openapi/v2/text-to-3d {mode: preview, prompt} or POST /openapi/v1/image-to-3d {image_url: data
-    URI}; poll GET .../{id} until SUCCEEDED; download model_urls.glb (docs.meshy.ai)."""
+    """Create a Meshy v2 task, then poll the shared task endpoint and download its GLB."""
     from .. import secrets
     key = secrets.value(p.secret)[0]
-    base = "https://api.meshy.ai/openapi"
+    base = "https://api.meshy.ai/openapi/v2"
+    headers = {"User-Agent": f"form-studio/{__version__}"}
+    response_headers = {}
+    body = {"ai_model": p.model}
     if image:
-        path = "/v1/image-to-3d"
-        tid = _req("POST", base + path, key, {"image_url": _data_uri(image)})["result"]
+        path = "image-to-3d"
+        body.update(image_url=_data_uri(image), texture_model="meshy-7")
     else:
-        path = "/v2/text-to-3d"
-        tid = _req("POST", base + path, key, {"mode": "preview", "prompt": text})["result"]
-    r = _poll(lambda: _req("GET", f"{base}{path}/{tid}", key), lambda r: r.get("status") == "SUCCEEDED",
-              lambda r: r.get("status") in ("FAILED", "CANCELED"))
-    url = (r.get("model_urls") or {}).get("glb")
+        path = "text-to-3d"
+        body.update(prompt=text, should_texture=False)
+    task = _req("POST", f"{base}/{path}", key, body, headers, response_headers=response_headers)
+    tid = task.get("id")
+    if not tid:
+        raise GenerateError("Meshy did not return a task ID.", "")
+
+    deadline = time.monotonic() + RUN_TIMEOUT_S
+    while task.get("status") not in ("SUCCEEDED", "FAILED", "CANCELED"):
+        retry_after = response_headers.get("retry-after", "")
+        delay = int(retry_after) if retry_after.isascii() and retry_after.isdecimal() else 5
+        if time.monotonic() + delay > deadline:
+            raise GenerateError(f"No mesh after {RUN_TIMEOUT_S:.0f} s.", "Try again later; nothing was saved.")
+        time.sleep(delay)
+        task = _req("GET", f"{base}/tasks/{tid}", key, headers=headers, response_headers=response_headers)
+    if task["status"] != "SUCCEEDED":
+        error = (task.get("task_error") or {}).get("message")
+        raise GenerateError(f"Meshy task {task['status'].lower()}" + (f": {error}" if error else "."), "")
+    url = ((task.get("output") or {}).get("model_urls") or {}).get("glb")
     if not url:
         raise GenerateError("Meshy finished without a GLB link.", "")
-    return _download(url, out / "generated.glb")
+    return _download(url, out / "generated.glb", headers=headers)
 
 
 def _run_tripo(p: Provider, text, image, out: Path, cfg) -> Path:
